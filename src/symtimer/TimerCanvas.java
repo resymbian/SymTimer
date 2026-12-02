@@ -35,7 +35,8 @@ public class TimerCanvas extends Canvas implements CommandListener {
     private final Command startStopCommand;
     private final Command lapCommand;
     private final Command resetCommand;
-    private final Command modeCommand;
+    private final Command toStopwatchCommand;
+    private final Command toCountdownCommand;
     private final Command exitCommand;
 
     private int mode = MODE_COUNTDOWN;
@@ -69,17 +70,18 @@ public class TimerCanvas extends Canvas implements CommandListener {
         startStopCommand = new Command("Start/Pause", Command.SCREEN, 1);
         lapCommand = new Command("Lap", Command.SCREEN, 1);
         resetCommand = new Command("Reset", Command.SCREEN, 2);
-        modeCommand = new Command("Switch mode", Command.SCREEN, 3);
+        toStopwatchCommand = new Command("Switch to stopwatch", Command.SCREEN, 3);
+        toCountdownCommand = new Command("Switch to countdown", Command.SCREEN, 3);
         exitCommand = new Command("Exit", Command.EXIT, 4);
         addCommand(startStopCommand);
         addCommand(resetCommand);
-        addCommand(modeCommand);
         addCommand(exitCommand);
         setCommandListener(this);
 
         configuredMs = configuredMs();
         remainingMs = configuredMs;
         updateCommands();
+        setFullScreenMode(true);
     }
 
     private long configuredMs() {
@@ -251,6 +253,9 @@ public class TimerCanvas extends Canvas implements CommandListener {
     }
 
     private void updateCommands() {
+        boolean countdown = mode == MODE_COUNTDOWN;
+        removeCommand(countdown ? toCountdownCommand : toStopwatchCommand);
+        addCommand(countdown ? toStopwatchCommand : toCountdownCommand);
         if (mode == MODE_STOPWATCH) {
             if (!lapCommandAdded) {
                 addCommand(lapCommand);
@@ -265,6 +270,18 @@ public class TimerCanvas extends Canvas implements CommandListener {
     protected void keyPressed(int keyCode) {
         if (finished) {
             dismissAlarm();
+            return;
+        }
+        if (mode == MODE_STOPWATCH && running && keyCode == KEY_NUM1) {
+            addLap();
+            return;
+        }
+        if (keyCode == KEY_STAR) {
+            switchMode();
+            return;
+        }
+        if (keyCode == KEY_POUND) {
+            resetCurrent();
             return;
         }
         if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9) {
@@ -312,7 +329,7 @@ public class TimerCanvas extends Canvas implements CommandListener {
             addLap();
         } else if (c == resetCommand) {
             resetCurrent();
-        } else if (c == modeCommand) {
+        } else if (c == toStopwatchCommand || c == toCountdownCommand) {
             switchMode();
         } else if (c == exitCommand) {
             midlet.exit();
@@ -325,15 +342,6 @@ public class TimerCanvas extends Canvas implements CommandListener {
         g.setColor(BG);
         g.fillRect(0, 0, w, h);
 
-        // Header with the two mode tabs.
-        g.setColor(PANEL);
-        g.fillRect(0, 0, w, 46);
-        g.setFont(small);
-        g.setColor(MUTED);
-        g.drawString("symtimer", 12, 8, Graphics.TOP | Graphics.LEFT);
-        drawTab(g, "COUNTDOWN", 0, 64, w / 2, MODE_COUNTDOWN);
-        drawTab(g, "STOPWATCH", w / 2, 64, w / 2, MODE_STOPWATCH);
-
         if (mode == MODE_COUNTDOWN) {
             paintCountdown(g, w, h);
         } else {
@@ -342,64 +350,64 @@ public class TimerCanvas extends Canvas implements CommandListener {
 
         g.setFont(small);
         g.setColor(MUTED);
-        g.drawString("OK start/pause  ·  Options", w / 2, h - 20,
-                Graphics.TOP | Graphics.HCENTER);
-    }
-
-    private void drawTab(Graphics g, String text, int x, int y, int width, int tabMode) {
-        g.setFont(small);
-        g.setColor(mode == tabMode ? INK : MUTED);
-        g.drawString(text, x + width / 2, y, Graphics.TOP | Graphics.HCENTER);
-        if (mode == tabMode) {
-            g.setColor(ACCENT);
-            g.fillRect(x + width / 2 - 22, y + 13, 44, 2);
-        }
+        String hint = mode == MODE_STOPWATCH
+                ? "OK start/pause · 1 lap · * mode · # reset"
+                : "OK start/pause · * mode · # reset";
+        g.drawString(hint, w / 2, h - 20, Graphics.TOP | Graphics.HCENTER);
     }
 
     private void paintCountdown(Graphics g, int w, int h) {
         boolean setup = !running && !started && !finished;
         if (setup) {
-            paintTimeFields(g, w);
-        } else {
-            g.setColor(INK);
-            g.setFont(big);
-            g.drawString(formatRemaining(remainingMs), w / 2, 128,
-                    Graphics.TOP | Graphics.HCENTER);
+            paintTimeFields(g, w, h);
+            return;
         }
 
-        g.setFont(medium);
+        // Running, paused and TIME'S UP share one vertically centred block:
+        // status label, big time and the progress bar underneath.
+        int statusY = h / 2 - 44;
+        g.setFont(small);
+        g.setColor(finished ? ALERT : (running ? ACCENT : MUTED));
+        String status;
+        if (finished) {
+            status = "TIME'S UP";
+        } else if (running) {
+            status = "RUNNING";
+        } else {
+            status = "PAUSED";
+        }
+        g.drawString(status, w / 2, statusY, Graphics.TOP | Graphics.HCENTER);
+
+        g.setFont(big);
         if (finished) {
             boolean on = (System.currentTimeMillis() / 400L) % 2L == 0;
-            g.setColor(on ? ALERT : 0x481712);
-            g.fillRect(20, 176, w - 40, 44);
-            g.setColor(INK);
-            g.drawString("TIME'S UP", w / 2, 188, Graphics.TOP | Graphics.HCENTER);
+            g.setColor(on ? ALERT : INK);
         } else {
-            g.setColor(MUTED);
-            String status;
-            if (running) {
-                status = "RUNNING";
-            } else if (started) {
-                status = "PAUSED";
-            } else {
-                status = "Set the time";
-            }
-            g.drawString(status, w / 2, 186, Graphics.TOP | Graphics.HCENTER);
+            g.setColor(INK);
         }
+        g.drawString(formatRemaining(remainingMs), w / 2, statusY + 22,
+                Graphics.TOP | Graphics.HCENTER);
 
         if (!finished) {
-            paintProgress(g, w, h);
+            paintProgress(g, w, statusY + 64);
         }
     }
 
-    private void paintTimeFields(Graphics g, int w) {
-        int boxW = 54;
-        int boxH = 60;
-        int gap = 10;
+    private void paintTimeFields(Graphics g, int w, int h) {
+        int gap = 8;
+        int boxW = (w - 32 - gap * 2) / 3;
+        if (boxW > 62) {
+            boxW = 62;
+        }
+        int boxH = boxW + 14;
         int x0 = (w - (boxW * 3 + gap * 2)) / 2;
-        int y = 62;
+        int y = h / 2 - boxH / 2 - 12;
         int[] values = new int[]{hours, minutes, seconds};
         String[] labels = new String[]{"H", "M", "S"};
+
+        g.setFont(small);
+        g.setColor(MUTED);
+        g.drawString("SET THE TIME", w / 2, y - 22, Graphics.TOP | Graphics.HCENTER);
 
         for (int i = 0; i < 3; i++) {
             int x = x0 + i * (boxW + gap);
@@ -411,19 +419,17 @@ public class TimerCanvas extends Canvas implements CommandListener {
                 g.drawRect(x + 1, y + 1, boxW - 2, boxH - 2);
             }
             g.setFont(big);
-            g.setColor(INK);
+            g.setColor(i == selectedField ? INK : 0xc3d2de);
             String value = values[i] < 10 ? "0" + values[i] : String.valueOf(values[i]);
-            g.drawString(value, x + boxW / 2, y + 10, Graphics.TOP | Graphics.HCENTER);
+            g.drawString(value, x + boxW / 2, y + 8, Graphics.TOP | Graphics.HCENTER);
             g.setFont(small);
-            g.setColor(MUTED);
-            g.drawString(labels[i], x + boxW / 2, y + 44, Graphics.TOP | Graphics.HCENTER);
+            g.setColor(i == selectedField ? ACCENT : MUTED);
+            g.drawString(labels[i], x + boxW / 2, y + boxH - 18,
+                    Graphics.TOP | Graphics.HCENTER);
         }
-        g.setFont(small);
-        g.setColor(MUTED);
-        g.drawString("D-pad: field / +/-", w / 2, 132, Graphics.TOP | Graphics.HCENTER);
     }
 
-    private void paintProgress(Graphics g, int w, int h) {
+    private void paintProgress(Graphics g, int w, int y) {
         long total = configuredMs;
         if (total <= 0) {
             return;
@@ -434,41 +440,49 @@ public class TimerCanvas extends Canvas implements CommandListener {
         }
         int barW = w - 48;
         int x = 24;
-        int y = h - 62;
         g.setColor(PANEL);
-        g.fillRect(x, y, barW, 10);
+        g.fillRect(x, y, barW, 8);
         int fill = (int) (used * barW / total);
         g.setColor(ACCENT);
-        g.fillRect(x, y, fill, 10);
+        g.fillRect(x, y, fill, 8);
+
+        g.setFont(small);
+        g.setColor(MUTED);
+        g.drawString((fill * 100 / barW) + "%", w - 24, y + 14,
+                Graphics.TOP | Graphics.RIGHT);
     }
 
     private void paintStopwatch(Graphics g, int w, int h) {
-        g.setColor(INK);
-        g.setFont(big);
-        g.drawString(formatStopwatch(elapsedMs), w / 2, 104,
+        int shown = laps.size() < 5 ? laps.size() : 5;
+        int block = 46 + (laps.size() == 0 ? 20 : shown * 19);
+        int y = (h - block) / 2 - 6;
+
+        g.setFont(small);
+        g.setColor(running ? ACCENT : MUTED);
+        g.drawString(running ? "RUNNING" : "PAUSED", w / 2, y,
                 Graphics.TOP | Graphics.HCENTER);
 
-        g.setFont(medium);
-        g.setColor(MUTED);
-        g.drawString(running ? "RUNNING" : "PAUSED", w / 2, 160,
+        g.setFont(big);
+        g.setColor(INK);
+        g.drawString(formatStopwatch(elapsedMs), w / 2, y + 20,
                 Graphics.TOP | Graphics.HCENTER);
 
         g.setFont(small);
-        int shown = laps.size() < 5 ? laps.size() : 5;
-        int y = 194;
+        y += 48;
+        if (laps.size() == 0) {
+            g.setColor(MUTED);
+            g.drawString("No laps yet", w / 2, y, Graphics.TOP | Graphics.HCENTER);
+            return;
+        }
         for (int i = 0; i < shown; i++) {
             long lap = ((Long) laps.elementAt(laps.size() - 1 - i)).longValue();
-            int number = laps.size() - i;
+            g.setColor(PANEL);
+            g.fillRect(20, y - 2, w - 40, 17);
             g.setColor(MUTED);
-            g.drawString("Lap " + number, 24, y, Graphics.TOP | Graphics.LEFT);
+            g.drawString("Lap " + (laps.size() - i), 24, y, Graphics.TOP | Graphics.LEFT);
             g.setColor(INK);
             g.drawString(formatStopwatch(lap), w - 24, y, Graphics.TOP | Graphics.RIGHT);
             y += 19;
-        }
-        if (laps.size() == 0) {
-            g.setColor(MUTED);
-            g.drawString("Options → Lap while running", w / 2, y,
-                    Graphics.TOP | Graphics.HCENTER);
         }
     }
 

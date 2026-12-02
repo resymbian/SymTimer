@@ -13,6 +13,10 @@ A small countdown and stopwatch for keypad phones, built for the Nokia E51
   **TIME'S UP** screen until a key is pressed.
 - **Stopwatch** with hundredths of a second and lap times (the last five are
   shown).
+- **Full screen, custom look**: the timer draws its own dark UI over the whole
+  display (no Symbian header, tabs or soft-key strip).
+- Tecla `*` cambia de modo con el teclado y el menú Options dice a qué modo se
+  cambia (_Switch to stopwatch_ / _Switch to countdown_).
 - The countdown is timestamp-based, so pausing/resuming and a short trip to
   the background do not drift.
 - No network, no permissions, no signing needed on a jailbroken phone.
@@ -26,8 +30,10 @@ A small countdown and stopwatch for keypad phones, built for the Nokia E51
 | | Digits | Set the selected field |
 | | OK / 5 | Start |
 | Any timer | OK / 5 | Start / pause |
-| | Left soft key | Options: Start/Pause, Reset, Switch mode, Exit |
-| Stopwatch | Options → Lap | Record a lap while running |
+| Any timer | `*` | Switch between countdown and stopwatch |
+| Any timer | `#` | Reset the current timer |
+| | Left soft key | Options: Start/Pause, Reset, Switch to stopwatch/countdown, Exit |
+| Stopwatch | `1` / Options → Lap | Record a lap while running |
 | Alarm | Any key | Stop the alarm and return to the set time |
 
 ## Install
