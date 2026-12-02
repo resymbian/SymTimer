@@ -1,0 +1,503 @@
+package symtimer;
+
+import java.util.Vector;
+import javax.microedition.lcdui.Canvas;
+import javax.microedition.lcdui.Command;
+import javax.microedition.lcdui.CommandListener;
+import javax.microedition.lcdui.Displayable;
+import javax.microedition.lcdui.Font;
+import javax.microedition.lcdui.Graphics;
+
+/**
+ * One screen with two modes:
+ *
+ *   COUNTDOWN  set H/M/S with the keypad and D-pad, start with OK, alarm at 0
+ *   STOPWATCH  start/stop with OK, lap from the Options menu
+ */
+public class TimerCanvas extends Canvas implements CommandListener {
+    private static final int MODE_COUNTDOWN = 0;
+    private static final int MODE_STOPWATCH = 1;
+
+    private static final int BG = 0x0b1117;
+    private static final int PANEL = 0x121b24;
+    private static final int FIELD = 0x17232e;
+    private static final int INK = 0xe9f1f7;
+    private static final int MUTED = 0x93a6b5;
+    private static final int ACCENT = 0x3ddc97;
+    private static final int ALERT = 0xe8483d;
+
+    private final SymTimerMidlet midlet;
+    private final Alarm alarm;
+    private final Font big;
+    private final Font medium;
+    private final Font small;
+
+    private final Command startStopCommand;
+    private final Command lapCommand;
+    private final Command resetCommand;
+    private final Command modeCommand;
+    private final Command exitCommand;
+
+    private int mode = MODE_COUNTDOWN;
+    private boolean running;
+    private boolean started;
+    private boolean finished;
+
+    // Countdown input and remaining time.
+    private int hours;
+    private int minutes = 5;
+    private int seconds;
+    private int selectedField = 2;
+    private long remainingMs;
+    private long endAt;
+    private long configuredMs;
+
+    // Stopwatch.
+    private long elapsedMs;
+    private long baseElapsed;
+    private long startedAt;
+    private final Vector laps = new Vector();
+    private boolean lapCommandAdded;
+
+    public TimerCanvas(SymTimerMidlet midlet) {
+        this.midlet = midlet;
+        alarm = new Alarm(midlet);
+        big = Font.getFont(Font.FACE_MONOSPACE, Font.STYLE_BOLD, Font.SIZE_LARGE);
+        medium = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, Font.SIZE_MEDIUM);
+        small = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_PLAIN, Font.SIZE_SMALL);
+
+        startStopCommand = new Command("Start/Pause", Command.SCREEN, 1);
+        lapCommand = new Command("Lap", Command.SCREEN, 1);
+        resetCommand = new Command("Reset", Command.SCREEN, 2);
+        modeCommand = new Command("Switch mode", Command.SCREEN, 3);
+        exitCommand = new Command("Exit", Command.EXIT, 4);
+        addCommand(startStopCommand);
+        addCommand(resetCommand);
+        addCommand(modeCommand);
+        addCommand(exitCommand);
+        setCommandListener(this);
+
+        configuredMs = configuredMs();
+        remainingMs = configuredMs;
+        updateCommands();
+    }
+
+    private long configuredMs() {
+        return ((long) hours * 3600L + (long) minutes * 60L + seconds) * 1000L;
+    }
+
+    public void stopAlarm() {
+        alarm.stop();
+    }
+
+    void tick() {
+        if (mode == MODE_COUNTDOWN) {
+            if (running) {
+                long now = System.currentTimeMillis();
+                long left = endAt - now;
+                if (left <= 0) {
+                    remainingMs = 0;
+                    running = false;
+                    finished = true;
+                    alarm.start();
+                    updateCommands();
+                } else {
+                    remainingMs = left;
+                }
+                repaint();
+            } else if (finished) {
+                // Keep repainting so the TIME'S UP banner flashes.
+                repaint();
+            }
+        } else if (running) {
+            elapsedMs = baseElapsed + (System.currentTimeMillis() - startedAt);
+            repaint();
+        }
+    }
+
+    private void toggle() {
+        if (finished) {
+            dismissAlarm();
+            return;
+        }
+        if (mode == MODE_COUNTDOWN) {
+            long now = System.currentTimeMillis();
+            if (running) {
+                remainingMs = endAt - now;
+                if (remainingMs < 0) {
+                    remainingMs = 0;
+                }
+                running = false;
+            } else {
+                if (!started) {
+                    remainingMs = configuredMs();
+                }
+                if (remainingMs <= 0) {
+                    remainingMs = configuredMs();
+                }
+                if (remainingMs <= 0) {
+                    return;
+                }
+                endAt = now + remainingMs;
+                running = true;
+                started = true;
+            }
+        } else {
+            long now = System.currentTimeMillis();
+            if (running) {
+                elapsedMs = baseElapsed + (now - startedAt);
+                running = false;
+            } else {
+                baseElapsed = elapsedMs;
+                startedAt = now;
+                running = true;
+            }
+        }
+        updateCommands();
+        repaint();
+    }
+
+    private void dismissAlarm() {
+        alarm.stop();
+        finished = false;
+        running = false;
+        started = false;
+        remainingMs = configuredMs;
+        updateCommands();
+        repaint();
+    }
+
+    private void resetCurrent() {
+        alarm.stop();
+        running = false;
+        finished = false;
+        started = false;
+        if (mode == MODE_COUNTDOWN) {
+            remainingMs = configuredMs();
+        } else {
+            elapsedMs = 0;
+            baseElapsed = 0;
+            laps.removeAllElements();
+        }
+        updateCommands();
+        repaint();
+    }
+
+    private void switchMode() {
+        alarm.stop();
+        running = false;
+        finished = false;
+        started = false;
+        mode = mode == MODE_COUNTDOWN ? MODE_STOPWATCH : MODE_COUNTDOWN;
+        elapsedMs = 0;
+        baseElapsed = 0;
+        laps.removeAllElements();
+        if (mode == MODE_COUNTDOWN) {
+            remainingMs = configuredMs();
+        }
+        updateCommands();
+        repaint();
+    }
+
+    private void adjustField(int delta) {
+        if (selectedField == 0) {
+            hours += delta;
+            if (hours < 0) {
+                hours = 99;
+            } else if (hours > 99) {
+                hours = 0;
+            }
+        } else if (selectedField == 1) {
+            minutes += delta;
+            if (minutes < 0) {
+                minutes = 59;
+            } else if (minutes > 59) {
+                minutes = 0;
+            }
+        } else {
+            seconds += delta;
+            if (seconds < 0) {
+                seconds = 59;
+            } else if (seconds > 59) {
+                seconds = 0;
+            }
+        }
+        configuredMs = configuredMs();
+        remainingMs = configuredMs;
+        repaint();
+    }
+
+    private void setDigit(int digit) {
+        if (selectedField == 0) {
+            hours = digit;
+        } else if (selectedField == 1) {
+            minutes = digit;
+        } else {
+            seconds = digit;
+        }
+        configuredMs = configuredMs();
+        remainingMs = configuredMs;
+        repaint();
+    }
+
+    private void addLap() {
+        if (mode != MODE_STOPWATCH || !running) {
+            return;
+        }
+        long now = baseElapsed + (System.currentTimeMillis() - startedAt);
+        elapsedMs = now;
+        laps.addElement(new Long(now));
+        repaint();
+    }
+
+    private void updateCommands() {
+        if (mode == MODE_STOPWATCH) {
+            if (!lapCommandAdded) {
+                addCommand(lapCommand);
+                lapCommandAdded = true;
+            }
+        } else if (lapCommandAdded) {
+            removeCommand(lapCommand);
+            lapCommandAdded = false;
+        }
+    }
+
+    protected void keyPressed(int keyCode) {
+        if (finished) {
+            dismissAlarm();
+            return;
+        }
+        if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9) {
+            if (mode == MODE_COUNTDOWN && !running && !started) {
+                setDigit(keyCode - KEY_NUM0);
+            }
+            return;
+        }
+        int action = getGameAction(keyCode);
+        if (action == FIRE) {
+            toggle();
+            return;
+        }
+        if (mode == MODE_COUNTDOWN && !running && !started) {
+            if (action == LEFT) {
+                selectedField = (selectedField + 2) % 3;
+                repaint();
+            } else if (action == RIGHT) {
+                selectedField = (selectedField + 1) % 3;
+                repaint();
+            } else if (action == UP) {
+                adjustField(1);
+            } else if (action == DOWN) {
+                adjustField(-1);
+            }
+        }
+    }
+
+    protected void keyRepeated(int keyCode) {
+        if (mode != MODE_COUNTDOWN || running || started) {
+            return;
+        }
+        int action = getGameAction(keyCode);
+        if (action == UP) {
+            adjustField(1);
+        } else if (action == DOWN) {
+            adjustField(-1);
+        }
+    }
+
+    public void commandAction(Command c, Displayable d) {
+        if (c == startStopCommand) {
+            toggle();
+        } else if (c == lapCommand) {
+            addLap();
+        } else if (c == resetCommand) {
+            resetCurrent();
+        } else if (c == modeCommand) {
+            switchMode();
+        } else if (c == exitCommand) {
+            midlet.exit();
+        }
+    }
+
+    protected void paint(Graphics g) {
+        int w = getWidth();
+        int h = getHeight();
+        g.setColor(BG);
+        g.fillRect(0, 0, w, h);
+
+        // Header with the two mode tabs.
+        g.setColor(PANEL);
+        g.fillRect(0, 0, w, 46);
+        g.setFont(small);
+        g.setColor(MUTED);
+        g.drawString("symtimer", 12, 8, Graphics.TOP | Graphics.LEFT);
+        drawTab(g, "COUNTDOWN", 0, 64, w / 2, MODE_COUNTDOWN);
+        drawTab(g, "STOPWATCH", w / 2, 64, w / 2, MODE_STOPWATCH);
+
+        if (mode == MODE_COUNTDOWN) {
+            paintCountdown(g, w, h);
+        } else {
+            paintStopwatch(g, w, h);
+        }
+
+        g.setFont(small);
+        g.setColor(MUTED);
+        g.drawString("OK start/pause  ·  Options", w / 2, h - 20,
+                Graphics.TOP | Graphics.HCENTER);
+    }
+
+    private void drawTab(Graphics g, String text, int x, int y, int width, int tabMode) {
+        g.setFont(small);
+        g.setColor(mode == tabMode ? INK : MUTED);
+        g.drawString(text, x + width / 2, y, Graphics.TOP | Graphics.HCENTER);
+        if (mode == tabMode) {
+            g.setColor(ACCENT);
+            g.fillRect(x + width / 2 - 22, y + 13, 44, 2);
+        }
+    }
+
+    private void paintCountdown(Graphics g, int w, int h) {
+        boolean setup = !running && !started && !finished;
+        if (setup) {
+            paintTimeFields(g, w);
+        } else {
+            g.setColor(INK);
+            g.setFont(big);
+            g.drawString(formatRemaining(remainingMs), w / 2, 128,
+                    Graphics.TOP | Graphics.HCENTER);
+        }
+
+        g.setFont(medium);
+        if (finished) {
+            boolean on = (System.currentTimeMillis() / 400L) % 2L == 0;
+            g.setColor(on ? ALERT : 0x481712);
+            g.fillRect(20, 176, w - 40, 44);
+            g.setColor(INK);
+            g.drawString("TIME'S UP", w / 2, 188, Graphics.TOP | Graphics.HCENTER);
+        } else {
+            g.setColor(MUTED);
+            String status;
+            if (running) {
+                status = "RUNNING";
+            } else if (started) {
+                status = "PAUSED";
+            } else {
+                status = "Set the time";
+            }
+            g.drawString(status, w / 2, 186, Graphics.TOP | Graphics.HCENTER);
+        }
+
+        if (!finished) {
+            paintProgress(g, w, h);
+        }
+    }
+
+    private void paintTimeFields(Graphics g, int w) {
+        int boxW = 54;
+        int boxH = 60;
+        int gap = 10;
+        int x0 = (w - (boxW * 3 + gap * 2)) / 2;
+        int y = 62;
+        int[] values = new int[]{hours, minutes, seconds};
+        String[] labels = new String[]{"H", "M", "S"};
+
+        for (int i = 0; i < 3; i++) {
+            int x = x0 + i * (boxW + gap);
+            g.setColor(FIELD);
+            g.fillRect(x, y, boxW, boxH);
+            if (i == selectedField) {
+                g.setColor(ACCENT);
+                g.drawRect(x, y, boxW, boxH);
+                g.drawRect(x + 1, y + 1, boxW - 2, boxH - 2);
+            }
+            g.setFont(big);
+            g.setColor(INK);
+            String value = values[i] < 10 ? "0" + values[i] : String.valueOf(values[i]);
+            g.drawString(value, x + boxW / 2, y + 10, Graphics.TOP | Graphics.HCENTER);
+            g.setFont(small);
+            g.setColor(MUTED);
+            g.drawString(labels[i], x + boxW / 2, y + 44, Graphics.TOP | Graphics.HCENTER);
+        }
+        g.setFont(small);
+        g.setColor(MUTED);
+        g.drawString("D-pad: field / +/-", w / 2, 132, Graphics.TOP | Graphics.HCENTER);
+    }
+
+    private void paintProgress(Graphics g, int w, int h) {
+        long total = configuredMs;
+        if (total <= 0) {
+            return;
+        }
+        long used = total - remainingMs;
+        if (used < 0) {
+            used = 0;
+        }
+        int barW = w - 48;
+        int x = 24;
+        int y = h - 62;
+        g.setColor(PANEL);
+        g.fillRect(x, y, barW, 10);
+        int fill = (int) (used * barW / total);
+        g.setColor(ACCENT);
+        g.fillRect(x, y, fill, 10);
+    }
+
+    private void paintStopwatch(Graphics g, int w, int h) {
+        g.setColor(INK);
+        g.setFont(big);
+        g.drawString(formatStopwatch(elapsedMs), w / 2, 104,
+                Graphics.TOP | Graphics.HCENTER);
+
+        g.setFont(medium);
+        g.setColor(MUTED);
+        g.drawString(running ? "RUNNING" : "PAUSED", w / 2, 160,
+                Graphics.TOP | Graphics.HCENTER);
+
+        g.setFont(small);
+        int shown = laps.size() < 5 ? laps.size() : 5;
+        int y = 194;
+        for (int i = 0; i < shown; i++) {
+            long lap = ((Long) laps.elementAt(laps.size() - 1 - i)).longValue();
+            int number = laps.size() - i;
+            g.setColor(MUTED);
+            g.drawString("Lap " + number, 24, y, Graphics.TOP | Graphics.LEFT);
+            g.setColor(INK);
+            g.drawString(formatStopwatch(lap), w - 24, y, Graphics.TOP | Graphics.RIGHT);
+            y += 19;
+        }
+        if (laps.size() == 0) {
+            g.setColor(MUTED);
+            g.drawString("Options → Lap while running", w / 2, y,
+                    Graphics.TOP | Graphics.HCENTER);
+        }
+    }
+
+    private static String two(int n) {
+        return n < 10 ? "0" + n : String.valueOf(n);
+    }
+
+    private static String formatRemaining(long ms) {
+        long total = (ms + 999L) / 1000L;
+        if (total < 0) {
+            total = 0;
+        }
+        long h = total / 3600L;
+        long m = (total % 3600L) / 60L;
+        long s = total % 60L;
+        return two((int) h) + ":" + two((int) m) + ":" + two((int) s);
+    }
+
+    private static String formatStopwatch(long ms) {
+        if (ms < 0) {
+            ms = 0;
+        }
+        long cs = (ms / 10L) % 100L;
+        long s = (ms / 1000L) % 60L;
+        long m = (ms / 60000L) % 60L;
+        long h = ms / 3600000L;
+        if (h > 0) {
+            return h + ":" + two((int) m) + ":" + two((int) s) + "." + two((int) cs);
+        }
+        return two((int) m) + ":" + two((int) s) + "." + two((int) cs);
+    }
+}
