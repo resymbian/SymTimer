@@ -32,7 +32,8 @@ A small countdown and stopwatch for keypad phones, built for the Nokia E51
 | Any timer | OK / 5 | Start / pause |
 | Any timer | `*` | Switch between countdown and stopwatch |
 | Any timer | `#` | Reset the current timer |
-| | Left soft key | Options: Start/Pause, Reset, Switch to stopwatch/countdown, Exit |
+| | Left soft key | Options: Start/Pause, Reset, Switch to stopwatch/countdown |
+| Any screen | Right soft key | Close the app, even while a timer is running |
 | Stopwatch | `1` / Options → Lap | Record a lap while running |
 | Alarm | Any key | Stop the alarm and return to the set time |
 

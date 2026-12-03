@@ -268,6 +268,12 @@ public class TimerCanvas extends Canvas implements CommandListener {
     }
 
     protected void keyPressed(int keyCode) {
+        // S60 right soft key. It is handled here instead of through a command
+        // menu so it closes the app even while the timer is running.
+        if (keyCode == -7) {
+            midlet.exit();
+            return;
+        }
         if (finished) {
             dismissAlarm();
             return;
