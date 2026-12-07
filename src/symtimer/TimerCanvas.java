@@ -18,13 +18,14 @@ public class TimerCanvas extends Canvas implements CommandListener {
     private static final int MODE_COUNTDOWN = 0;
     private static final int MODE_STOPWATCH = 1;
 
-    private static final int BG = 0x0b1117;
-    private static final int PANEL = 0x121b24;
-    private static final int FIELD = 0x17232e;
-    private static final int INK = 0xe9f1f7;
-    private static final int MUTED = 0x93a6b5;
-    private static final int ACCENT = 0x3ddc97;
-    private static final int ALERT = 0xe8483d;
+    private static final int BG = 0x121417;
+    private static final int PANEL = 0x1C1F24;
+    private static final int FIELD = 0x22262C;
+    private static final int BORDER = 0x303640;
+    private static final int INK = 0xF5F7FA;
+    private static final int MUTED = 0x9AA2AE;
+    private static final int ACCENT = 0x2F80ED;
+    private static final int ALERT = 0xE5484D;
 
     private final SymTimerMidlet midlet;
     private final Alarm alarm;
@@ -354,12 +355,25 @@ public class TimerCanvas extends Canvas implements CommandListener {
             paintStopwatch(g, w, h);
         }
 
+        // Standard bottom softkey bar
+        int barH = 22;
+        g.setColor(PANEL);
+        g.fillRect(0, h - barH, w, barH);
+        g.setColor(BORDER);
+        g.fillRect(0, h - barH, w, 1);
+
         g.setFont(small);
+        g.setColor(INK);
+        g.drawString("Options", 6, h - barH + (barH - small.getHeight()) / 2,
+                Graphics.TOP | Graphics.LEFT);
+        g.drawString("Exit", w - 6, h - barH + (barH - small.getHeight()) / 2,
+                Graphics.TOP | Graphics.RIGHT);
+
         g.setColor(MUTED);
         String hint = mode == MODE_STOPWATCH
                 ? "OK start/pause · 1 lap · * mode · # reset"
                 : "OK start/pause · * mode · # reset";
-        g.drawString(hint, w / 2, h - 20, Graphics.TOP | Graphics.HCENTER);
+        g.drawString(hint, w / 2, h - barH - 18, Graphics.TOP | Graphics.HCENTER);
     }
 
     private void paintCountdown(Graphics g, int w, int h) {
@@ -419,13 +433,13 @@ public class TimerCanvas extends Canvas implements CommandListener {
             int x = x0 + i * (boxW + gap);
             g.setColor(FIELD);
             g.fillRect(x, y, boxW, boxH);
+            g.setColor(i == selectedField ? ACCENT : BORDER);
+            g.drawRect(x, y, boxW - 1, boxH - 1);
             if (i == selectedField) {
-                g.setColor(ACCENT);
-                g.drawRect(x, y, boxW, boxH);
-                g.drawRect(x + 1, y + 1, boxW - 2, boxH - 2);
+                g.drawRect(x + 1, y + 1, boxW - 3, boxH - 3);
             }
             g.setFont(big);
-            g.setColor(i == selectedField ? INK : 0xc3d2de);
+            g.setColor(i == selectedField ? INK : MUTED);
             String value = values[i] < 10 ? "0" + values[i] : String.valueOf(values[i]);
             g.drawString(value, x + boxW / 2, y + 8, Graphics.TOP | Graphics.HCENTER);
             g.setFont(small);
