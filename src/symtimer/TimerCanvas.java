@@ -2,9 +2,6 @@ package symtimer;
 
 import java.util.Vector;
 import javax.microedition.lcdui.Canvas;
-import javax.microedition.lcdui.Command;
-import javax.microedition.lcdui.CommandListener;
-import javax.microedition.lcdui.Displayable;
 import javax.microedition.lcdui.Font;
 import javax.microedition.lcdui.Graphics;
 
@@ -14,9 +11,17 @@ import javax.microedition.lcdui.Graphics;
  *   COUNTDOWN  set H/M/S with the keypad and D-pad, start with OK, alarm at 0
  *   STOPWATCH  start/stop with OK, lap from the Options menu
  */
-public class TimerCanvas extends Canvas implements CommandListener {
+public class TimerCanvas extends Canvas {
     private static final int MODE_COUNTDOWN = 0;
     private static final int MODE_STOPWATCH = 1;
+    private static final int KEY_SOFT_LEFT = -6;
+    private static final int KEY_SOFT_RIGHT = -7;
+
+    private static final int ACT_START_PAUSE = 0;
+    private static final int ACT_LAP = 1;
+    private static final int ACT_RESET = 2;
+    private static final int ACT_SWITCH_MODE = 3;
+    private static final int ACT_EXIT = 4;
 
     private static final int BG = 0x121417;
     private static final int PANEL = 0x1C1F24;
@@ -33,12 +38,8 @@ public class TimerCanvas extends Canvas implements CommandListener {
     private final Font medium;
     private final Font small;
 
-    private final Command startStopCommand;
-    private final Command lapCommand;
-    private final Command resetCommand;
-    private final Command toStopwatchCommand;
-    private final Command toCountdownCommand;
-    private final Command exitCommand;
+    private boolean menuOpen;
+    private int menuSelection;
 
     private int mode = MODE_COUNTDOWN;
     private boolean running;
@@ -59,7 +60,6 @@ public class TimerCanvas extends Canvas implements CommandListener {
     private long baseElapsed;
     private long startedAt;
     private final Vector laps = new Vector();
-    private boolean lapCommandAdded;
 
     public TimerCanvas(SymTimerMidlet midlet) {
         this.midlet = midlet;
@@ -68,20 +68,8 @@ public class TimerCanvas extends Canvas implements CommandListener {
         medium = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, Font.SIZE_MEDIUM);
         small = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_PLAIN, Font.SIZE_SMALL);
 
-        startStopCommand = new Command("Start/Pause", Command.SCREEN, 1);
-        lapCommand = new Command("Lap", Command.SCREEN, 1);
-        resetCommand = new Command("Reset", Command.SCREEN, 2);
-        toStopwatchCommand = new Command("Switch to stopwatch", Command.SCREEN, 3);
-        toCountdownCommand = new Command("Switch to countdown", Command.SCREEN, 3);
-        exitCommand = new Command("Exit", Command.EXIT, 4);
-        addCommand(startStopCommand);
-        addCommand(resetCommand);
-        addCommand(exitCommand);
-        setCommandListener(this);
-
         configuredMs = configuredMs();
         remainingMs = configuredMs;
-        updateCommands();
         setFullScreenMode(true);
     }
 
@@ -254,25 +242,101 @@ public class TimerCanvas extends Canvas implements CommandListener {
     }
 
     private void updateCommands() {
-        boolean countdown = mode == MODE_COUNTDOWN;
-        removeCommand(countdown ? toCountdownCommand : toStopwatchCommand);
-        addCommand(countdown ? toStopwatchCommand : toCountdownCommand);
+        int count = menuItemCount();
+        if (menuSelection >= count) {
+            menuSelection = count - 1;
+        }
+    }
+
+    private int menuItemCount() {
+        return mode == MODE_STOPWATCH ? 5 : 4;
+    }
+
+    private int menuActionAt(int index) {
         if (mode == MODE_STOPWATCH) {
-            if (!lapCommandAdded) {
-                addCommand(lapCommand);
-                lapCommandAdded = true;
+            switch (index) {
+                case 0: return ACT_START_PAUSE;
+                case 1: return ACT_LAP;
+                case 2: return ACT_RESET;
+                case 3: return ACT_SWITCH_MODE;
+                default: return ACT_EXIT;
             }
-        } else if (lapCommandAdded) {
-            removeCommand(lapCommand);
-            lapCommandAdded = false;
+        }
+        switch (index) {
+            case 0: return ACT_START_PAUSE;
+            case 1: return ACT_RESET;
+            case 2: return ACT_SWITCH_MODE;
+            default: return ACT_EXIT;
+        }
+    }
+
+    private String menuLabelAt(int index) {
+        int act = menuActionAt(index);
+        if (act == ACT_START_PAUSE) {
+            return "Start/Pause";
+        }
+        if (act == ACT_LAP) {
+            return "Lap";
+        }
+        if (act == ACT_RESET) {
+            return "Reset";
+        }
+        if (act == ACT_SWITCH_MODE) {
+            return mode == MODE_COUNTDOWN ? "Switch to stopwatch" : "Switch to countdown";
+        }
+        return "Exit";
+    }
+
+    private void runMenuAction(int act) {
+        if (act == ACT_START_PAUSE) {
+            toggle();
+        } else if (act == ACT_LAP) {
+            addLap();
+        } else if (act == ACT_RESET) {
+            resetCurrent();
+        } else if (act == ACT_SWITCH_MODE) {
+            switchMode();
+        } else if (act == ACT_EXIT) {
+            midlet.exit();
         }
     }
 
     protected void keyPressed(int keyCode) {
-        // S60 right soft key. It is handled here instead of through a command
-        // menu so it closes the app even while the timer is running.
-        if (keyCode == -7) {
-            midlet.exit();
+        // Handle soft keys directly without CommandListener so S60 does not
+        // intercept the right soft key and open a native Options menu.
+        if (keyCode == KEY_SOFT_LEFT) {
+            menuOpen = !menuOpen;
+            menuSelection = 0;
+            repaint();
+            return;
+        }
+        if (keyCode == KEY_SOFT_RIGHT) {
+            if (menuOpen) {
+                menuOpen = false;
+                repaint();
+            } else {
+                midlet.exit();
+            }
+            return;
+        }
+        if (menuOpen) {
+            int action = getGameAction(keyCode);
+            int count = menuItemCount();
+            if (action == UP || keyCode == KEY_NUM2) {
+                if (menuSelection > 0) {
+                    menuSelection--;
+                }
+            } else if (action == DOWN || keyCode == KEY_NUM8) {
+                if (menuSelection + 1 < count) {
+                    menuSelection++;
+                }
+            } else if (action == FIRE || keyCode == KEY_NUM5) {
+                menuOpen = false;
+                runMenuAction(menuActionAt(menuSelection));
+            } else if (action == LEFT || action == RIGHT) {
+                menuOpen = false;
+            }
+            repaint();
             return;
         }
         if (finished) {
@@ -318,7 +382,7 @@ public class TimerCanvas extends Canvas implements CommandListener {
     }
 
     protected void keyRepeated(int keyCode) {
-        if (mode != MODE_COUNTDOWN || running || started) {
+        if (menuOpen || mode != MODE_COUNTDOWN || running || started) {
             return;
         }
         int action = getGameAction(keyCode);
@@ -326,20 +390,6 @@ public class TimerCanvas extends Canvas implements CommandListener {
             adjustField(1);
         } else if (action == DOWN) {
             adjustField(-1);
-        }
-    }
-
-    public void commandAction(Command c, Displayable d) {
-        if (c == startStopCommand) {
-            toggle();
-        } else if (c == lapCommand) {
-            addLap();
-        } else if (c == resetCommand) {
-            resetCurrent();
-        } else if (c == toStopwatchCommand || c == toCountdownCommand) {
-            switchMode();
-        } else if (c == exitCommand) {
-            midlet.exit();
         }
     }
 
@@ -364,16 +414,50 @@ public class TimerCanvas extends Canvas implements CommandListener {
 
         g.setFont(small);
         g.setColor(INK);
-        g.drawString("Options", 6, h - barH + (barH - small.getHeight()) / 2,
+        g.drawString(menuOpen ? "Close" : "Options", 6,
+                h - barH + (barH - small.getHeight()) / 2,
                 Graphics.TOP | Graphics.LEFT);
-        g.drawString("Exit", w - 6, h - barH + (barH - small.getHeight()) / 2,
-                Graphics.TOP | Graphics.RIGHT);
+        if (!menuOpen) {
+            g.drawString("Exit", w - 6, h - barH + (barH - small.getHeight()) / 2,
+                    Graphics.TOP | Graphics.RIGHT);
+        }
 
-        g.setColor(MUTED);
-        String hint = mode == MODE_STOPWATCH
-                ? "OK start/pause · 1 lap · * mode · # reset"
-                : "OK start/pause · * mode · # reset";
-        g.drawString(hint, w / 2, h - barH - 18, Graphics.TOP | Graphics.HCENTER);
+        if (menuOpen) {
+            paintOptionsMenu(g, w, h, barH);
+        } else {
+            g.setColor(MUTED);
+            String hint = mode == MODE_STOPWATCH
+                    ? "OK start/pause · 1 lap · * mode · # reset"
+                    : "OK start/pause · * mode · # reset";
+            g.drawString(hint, w / 2, h - barH - 18, Graphics.TOP | Graphics.HCENTER);
+        }
+    }
+
+    private void paintOptionsMenu(Graphics g, int w, int h, int barH) {
+        int count = menuItemCount();
+        int rowH = small.getHeight() + 8;
+        int menuW = w - 24;
+        if (menuW > 180) {
+            menuW = 180;
+        }
+        int menuH = count * rowH + 8;
+        int x = 6;
+        int y = h - barH - menuH - 2;
+        g.setColor(PANEL);
+        g.fillRect(x, y, menuW, menuH);
+        g.setColor(BORDER);
+        g.drawRect(x, y, menuW - 1, menuH - 1);
+
+        g.setFont(small);
+        for (int i = 0; i < count; i++) {
+            int rowY = y + 4 + i * rowH;
+            if (i == menuSelection) {
+                g.setColor(ACCENT);
+                g.fillRect(x + 2, rowY, menuW - 4, rowH);
+            }
+            g.setColor(INK);
+            g.drawString(menuLabelAt(i), x + 8, rowY + 4, Graphics.TOP | Graphics.LEFT);
+        }
     }
 
     private void paintCountdown(Graphics g, int w, int h) {
